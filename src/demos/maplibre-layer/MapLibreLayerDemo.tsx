@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { EntityId } from "@reduxjs/toolkit";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -10,25 +11,30 @@ import {
 } from "../../store/mapViewportSlice";
 import {
   advanceFakeTracks,
-  selectTracks,
+  selectTrackEntities,
+  selectTrackIds,
+  selectTrackTotal,
   setTracks,
 } from "../../store/tracksSlice";
 import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
+import { TRACK_COUNT } from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
 import { addTrackLayer, updateTrackSource } from "./maplibreTrackLayer";
 import { tracksToGeoJson } from "./tracksToGeoJson";
 
-const TRACK_COUNT = 10000;
-
 export default function MapLibreLayerDemo() {
   const dispatch = useAppDispatch();
   const viewport = useAppSelector(selectMapViewport);
-  const tracks = useAppSelector(selectTracks);
+  const trackIds = useAppSelector(selectTrackIds);
+  const trackEntities = useAppSelector(selectTrackEntities);
+  const trackTotal = useAppSelector(selectTrackTotal);
   const containerRef = useRef<HTMLDivElement>(null);
+  const trackEntitiesRef = useRef<Record<EntityId, Track | undefined>>({});
+  const trackIdsRef = useRef<EntityId[]>([]);
+  const trackTotalRef = useRef(0);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const viewportRef = useRef(viewport);
-  const tracksRef = useRef<Track[]>([]);
   const isTrackLayerReadyRef = useRef(false);
 
   useEffect(() => {
@@ -36,8 +42,10 @@ export default function MapLibreLayerDemo() {
   }, [viewport]);
 
   useEffect(() => {
-    tracksRef.current = tracks;
-  }, [tracks]);
+    trackIdsRef.current = trackIds;
+    trackEntitiesRef.current = trackEntities;
+    trackTotalRef.current = trackTotal;
+  }, [trackEntities, trackIds, trackTotal]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -54,7 +62,7 @@ export default function MapLibreLayerDemo() {
       await addTrackLayer(map);
       isTrackLayerReadyRef.current = true;
 
-      if (tracksRef.current.length === 0) {
+      if (trackTotalRef.current === 0) {
         dispatch(setTracks(createFakeTracks(TRACK_COUNT)));
       }
 
@@ -82,10 +90,10 @@ export default function MapLibreLayerDemo() {
   useEffect(() => {
     const map = mapRef.current;
 
-    if (!map || !isTrackLayerReadyRef.current || tracks.length === 0) return;
+    if (!map || !isTrackLayerReadyRef.current || trackTotal === 0) return;
 
-    updateTrackSource(map, tracksToGeoJson(tracks));
-  }, [tracks]);
+    updateTrackSource(map, tracksToGeoJson(trackIds, trackEntities));
+  }, [trackEntities, trackIds, trackTotal]);
 
   return <div className="map" ref={containerRef} />;
 }

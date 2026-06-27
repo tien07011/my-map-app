@@ -2,19 +2,27 @@ import { useEffect, useState } from "react";
 
 import { normalizeRoute, type AppRoute } from "./routes";
 
+const getHashPath = () => {
+  const hashPath = window.location.hash.replace(/^#/, "");
+
+  return hashPath || window.location.pathname;
+};
+
 export const usePathRoute = () => {
   const [route, setRoute] = useState<AppRoute>(() =>
-    normalizeRoute(window.location.pathname)
+    normalizeRoute(getHashPath())
   );
 
   useEffect(() => {
     const updateRoute = () => {
-      setRoute(normalizeRoute(window.location.pathname));
+      setRoute(normalizeRoute(getHashPath()));
     };
 
+    window.addEventListener("hashchange", updateRoute);
     window.addEventListener("popstate", updateRoute);
 
     return () => {
+      window.removeEventListener("hashchange", updateRoute);
       window.removeEventListener("popstate", updateRoute);
     };
   }, []);
@@ -22,7 +30,7 @@ export const usePathRoute = () => {
   const navigate = (path: AppRoute) => {
     if (path === route) return;
 
-    window.history.pushState(null, "", path);
+    window.location.hash = path;
     setRoute(path);
   };
 

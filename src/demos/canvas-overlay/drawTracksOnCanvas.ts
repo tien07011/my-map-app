@@ -1,3 +1,4 @@
+import type { EntityId } from "@reduxjs/toolkit";
 import type maplibregl from "maplibre-gl";
 
 import aircraftIcon from "../../assets/air.svg?url";
@@ -75,7 +76,8 @@ export const drawTracksOnCanvas = (
   map: maplibregl.Map,
   canvas: HTMLCanvasElement,
   images: CanvasTrackImages,
-  tracks: Track[]
+  ids: EntityId[],
+  entities: Record<EntityId, Track | undefined>
 ) => {
   const mapCanvas = map.getCanvas();
   const mapCanvasRect = mapCanvas.getBoundingClientRect();
@@ -87,10 +89,28 @@ export const drawTracksOnCanvas = (
   const { height, width } = canvasRect;
   const offsetX = mapCanvasRect.left - canvasRect.left;
   const offsetY = mapCanvasRect.top - canvasRect.top;
+  const bounds = map.getBounds();
+  const west = bounds.getWest() - 1;
+  const east = bounds.getEast() + 1;
+  const south = bounds.getSouth() - 1;
+  const north = bounds.getNorth() + 1;
 
   context.clearRect(0, 0, width, height);
 
-  for (const track of tracks) {
+  for (const id of ids) {
+    const track = entities[id];
+
+    if (!track) continue;
+
+    if (
+      track.lng < west ||
+      track.lng > east ||
+      track.lat < south ||
+      track.lat > north
+    ) {
+      continue;
+    }
+
     const point = map.project([track.lng, track.lat]);
     const canvasPoint = {
       x: point.x + offsetX,
