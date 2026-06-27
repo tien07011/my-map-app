@@ -1,12 +1,19 @@
 import maplibregl from "maplibre-gl";
 
+import type { MapViewport } from "../../store/mapViewportSlice";
+
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-export const createBaseMap = (container: HTMLElement) => {
+export const createBaseMap = (
+  container: HTMLElement,
+  viewport: MapViewport
+) => {
   return new maplibregl.Map({
     container,
-    center: [105.8542, 21.0285],
-    zoom: 5,
+    bearing: viewport.bearing,
+    center: viewport.center,
+    pitch: viewport.pitch,
+    zoom: viewport.zoom,
     style: {
       version: 8,
       sources: {

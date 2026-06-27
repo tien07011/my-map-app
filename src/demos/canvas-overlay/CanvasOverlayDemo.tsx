@@ -4,9 +4,18 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 import type { Track } from "../../models/track.model";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
-import { advanceFakeTracks, setTracks } from "../../store/tracksSlice";
+import {
+  selectMapViewport,
+  setMapViewport,
+} from "../../store/mapViewportSlice";
+import {
+  advanceFakeTracks,
+  selectTracks,
+  setTracks,
+} from "../../store/tracksSlice";
 import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
+import { getMapViewport } from "../shared/mapViewport";
 import {
   drawTracksOnCanvas,
   loadCanvasTrackImages,
@@ -17,12 +26,18 @@ const TRACK_COUNT = 10000;
 
 export default function CanvasOverlayDemo() {
   const dispatch = useAppDispatch();
-  const tracks = useAppSelector((state) => state.tracks.items);
+  const viewport = useAppSelector(selectMapViewport);
+  const tracks = useAppSelector(selectTracks);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const imagesRef = useRef<CanvasTrackImages | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const viewportRef = useRef(viewport);
   const tracksRef = useRef<Track[]>([]);
+
+  useEffect(() => {
+    viewportRef.current = viewport;
+  }, [viewport]);
 
   useEffect(() => {
     tracksRef.current = tracks;
@@ -39,7 +54,10 @@ export default function CanvasOverlayDemo() {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const map = createBaseMap(containerRef.current);
+    const map = createBaseMap(containerRef.current, viewportRef.current);
+    const syncViewport = () => {
+      dispatch(setMapViewport(getMapViewport(map)));
+    };
 
     const draw = () => {
       if (!canvasRef.current || !imagesRef.current) return;
@@ -75,9 +93,13 @@ export default function CanvasOverlayDemo() {
 
     map.on("render", draw);
     map.on("resize", draw);
+    map.on("moveend", syncViewport);
+    map.on("pitchend", syncViewport);
+    map.on("rotateend", syncViewport);
     window.addEventListener("resize", draw);
 
     return () => {
+      syncViewport();
       window.removeEventListener("resize", draw);
       map.remove();
       mapRef.current = null;
