@@ -1,4 +1,4 @@
-import type { Track } from "../models/track.model";
+import type { Track } from "../../models/track.model";
 
 export const tracksToGeoJson = (tracks: Track[]) => ({
   type: "FeatureCollection" as const,

@@ -16,3 +16,62 @@ body,
   width: 100%;
   height: 100%;
 }
+
+.demo-shell {
+  width: 100%;
+  height: 100%;
+}
+
+.demo-main {
+  width: 100%;
+  height: 100%;
+}
+
+.demo-nav {
+  position: fixed;
+  top: 12px;
+  right: 56px;
+  z-index: 9999;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.demo-nav button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #0f172a;
+  cursor: pointer;
+  font: 600 13px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.demo-nav button:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.demo-nav button.active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.canvas-map {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.track-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

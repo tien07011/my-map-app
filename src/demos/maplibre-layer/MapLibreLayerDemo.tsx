@@ -2,50 +2,32 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import {
-  createFakeAircraftTracks,
-} from "../utils/fakeAircraftTracks";
-import { tracksToGeoJson } from "../map/tracksToGeoJson";
-import { addTrackLayer, updateTrackSource } from "../map/trackLayers";
-import { useAppDispatch, useAppSelector } from "../store/hooks";
-import { advanceFakeTracks, setTracks } from "../store/tracksSlice";
+import type { Track } from "../../models/track.model";
+import { useAppDispatch, useAppSelector } from "../../store/hooks";
+import { advanceFakeTracks, setTracks } from "../../store/tracksSlice";
+import { createFakeTracks } from "../../utils/fakeTracks";
+import { createBaseMap } from "../shared/createBaseMap";
+import { addTrackLayer, updateTrackSource } from "./maplibreTrackLayer";
+import { tracksToGeoJson } from "./tracksToGeoJson";
 
-const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TRACK_COUNT = 10000;
 
-export default function MapView() {
+export default function MapLibreLayerDemo() {
   const dispatch = useAppDispatch();
   const tracks = useAppSelector((state) => state.tracks.items);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const tracksRef = useRef<Track[]>([]);
   const isTrackLayerReadyRef = useRef(false);
+
+  useEffect(() => {
+    tracksRef.current = tracks;
+  }, [tracks]);
 
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      center: [105.8542, 21.0285],
-      zoom: 5,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: [TILE_URL],
-            tileSize: 256,
-            minzoom: 0,
-            maxzoom: 19,
-          },
-        },
-        layers: [
-          {
-            id: "osm",
-            type: "raster",
-            source: "osm",
-          },
-        ],
-      },
-    });
+    const map = createBaseMap(containerRef.current);
 
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl(), "top-right");
@@ -53,11 +35,14 @@ export default function MapView() {
     map.on("load", async () => {
       await addTrackLayer(map);
       isTrackLayerReadyRef.current = true;
-      dispatch(setTracks(createFakeAircraftTracks(10000)));
+
+      if (tracksRef.current.length === 0) {
+        dispatch(setTracks(createFakeTracks(TRACK_COUNT)));
+      }
 
       const timer = window.setInterval(() => {
         dispatch(advanceFakeTracks());
-      }, 10000);
+      }, 1000);
 
       map.once("remove", () => {
         window.clearInterval(timer);
@@ -79,13 +64,5 @@ export default function MapView() {
     updateTrackSource(map, tracksToGeoJson(tracks));
   }, [tracks]);
 
-  return (
-    <div
-      ref={containerRef}
-      style={{
-        width: "100%",
-        height: "100%",
-      }}
-    />
-  );
+  return <div className="map" ref={containerRef} />;
 }

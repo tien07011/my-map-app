@@ -1,7 +1,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 import type { Track } from "../models/track.model";
-import { updateFakeAircraftTracks } from "../utils/fakeAircraftTracks";
+import { updateFakeTracks } from "../utils/fakeTracks";
 
 interface TracksState {
   items: Track[];
@@ -45,7 +45,7 @@ const tracksSlice = createSlice({
       state.items = [];
     },
     advanceFakeTracks(state) {
-      state.items = updateFakeAircraftTracks(state.items);
+      state.items = updateFakeTracks(state.items);
     },
   },
 });

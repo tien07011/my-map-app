@@ -1,7 +1,8 @@
 import maplibregl from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
-import aircraftIcon from "../assets/air.svg?url";
-import vesselIcon from "../assets/vessel.svg?url";
+
+import aircraftIcon from "../../assets/air.svg?url";
+import vesselIcon from "../../assets/vessel.svg?url";
 
 export const TRACK_SOURCE_ID = "tracks-source";
 export const TRACK_LAYER_ID = "tracks-layer";
