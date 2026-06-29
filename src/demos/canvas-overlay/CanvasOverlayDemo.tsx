@@ -39,6 +39,8 @@ export default function CanvasOverlayDemo() {
   const trackEntitiesRef = useRef<Record<EntityId, Track | undefined>>({});
   const trackIdsRef = useRef<EntityId[]>([]);
   const trackTotalRef = useRef(0);
+  const isInteractingRef = useRef(false);
+  const lastDrawAtRef = useRef(0);
   const viewportRef = useRef(viewport);
 
   useEffect(() => {
@@ -66,9 +68,26 @@ export default function CanvasOverlayDemo() {
     const syncViewport = () => {
       dispatch(setMapViewport(getMapViewport(map)));
     };
+    const beginInteraction = () => {
+      isInteractingRef.current = true;
+    };
+    const endInteraction = () => {
+      isInteractingRef.current = false;
+      syncViewport();
+      dispatch(advanceFakeTracks());
+      draw();
+    };
 
     const draw = () => {
       if (!canvasRef.current || !imagesRef.current) return;
+
+      const now = performance.now();
+
+      if (isInteractingRef.current && now - lastDrawAtRef.current < 32) {
+        return;
+      }
+
+      lastDrawAtRef.current = now;
 
       drawTracksOnCanvas(
         map,
@@ -92,6 +111,8 @@ export default function CanvasOverlayDemo() {
       draw();
 
       const timer = window.setInterval(() => {
+        if (isInteractingRef.current) return;
+
         dispatch(advanceFakeTracks());
       }, 1000);
 
@@ -102,7 +123,8 @@ export default function CanvasOverlayDemo() {
 
     map.on("render", draw);
     map.on("resize", draw);
-    map.on("moveend", syncViewport);
+    map.on("movestart", beginInteraction);
+    map.on("moveend", endInteraction);
     map.on("pitchend", syncViewport);
     map.on("rotateend", syncViewport);
     window.addEventListener("resize", draw);

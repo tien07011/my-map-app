@@ -6,10 +6,11 @@ import vesselIcon from "../../assets/vessel.svg?url";
 import type { Track } from "../../models/track.model";
 
 const ICON_SIZE = 24;
+const ROTATION_BUCKETS = 360;
 
 export interface CanvasTrackImages {
-  aircraft: HTMLImageElement;
-  vessel: HTMLImageElement;
+  aircraft: HTMLCanvasElement[];
+  vessel: HTMLCanvasElement[];
 }
 
 const loadImage = (url: string): Promise<HTMLImageElement> => {
@@ -27,7 +28,36 @@ export const loadCanvasTrackImages = async (): Promise<CanvasTrackImages> => {
     loadImage(vesselIcon),
   ]);
 
-  return { aircraft, vessel };
+  return {
+    aircraft: createRotatedIconCache(aircraft),
+    vessel: createRotatedIconCache(vessel),
+  };
+};
+
+const createRotatedIconCache = (image: HTMLImageElement) => {
+  return Array.from({ length: ROTATION_BUCKETS }, (_, heading) => {
+    const canvas = document.createElement("canvas");
+    const rotation = (heading * Math.PI) / 180;
+    const size = Math.ceil(ICON_SIZE * 1.5);
+    const context = canvas.getContext("2d");
+
+    canvas.width = size;
+    canvas.height = size;
+
+    if (!context) return canvas;
+
+    context.translate(size / 2, size / 2);
+    context.rotate(rotation);
+    context.drawImage(
+      image,
+      -ICON_SIZE / 2,
+      -ICON_SIZE / 2,
+      ICON_SIZE,
+      ICON_SIZE
+    );
+
+    return canvas;
+  });
 };
 
 const resizeCanvas = (canvas: HTMLCanvasElement) => {
@@ -56,20 +86,11 @@ const drawTrack = (
   point: { x: number; y: number },
   track: Track
 ) => {
-  const image = track.type === "aircraft" ? images.aircraft : images.vessel;
-  const rotation = (track.heading * Math.PI) / 180;
+  const iconCache = track.type === "aircraft" ? images.aircraft : images.vessel;
+  const heading = Math.round(track.heading) % ROTATION_BUCKETS;
+  const image = iconCache[heading < 0 ? heading + ROTATION_BUCKETS : heading];
 
-  context.save();
-  context.translate(point.x, point.y);
-  context.rotate(rotation);
-  context.drawImage(
-    image,
-    -ICON_SIZE / 2,
-    -ICON_SIZE / 2,
-    ICON_SIZE,
-    ICON_SIZE
-  );
-  context.restore();
+  context.drawImage(image, point.x - image.width / 2, point.y - image.height / 2);
 };
 
 export const drawTracksOnCanvas = (

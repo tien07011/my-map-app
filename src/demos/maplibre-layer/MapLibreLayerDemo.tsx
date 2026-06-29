@@ -35,6 +35,7 @@ export default function MapLibreLayerDemo() {
   const trackTotalRef = useRef(0);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const viewportRef = useRef(viewport);
+  const isInteractingRef = useRef(false);
   const isTrackLayerReadyRef = useRef(false);
 
   useEffect(() => {
@@ -54,6 +55,14 @@ export default function MapLibreLayerDemo() {
     const syncViewport = () => {
       dispatch(setMapViewport(getMapViewport(map)));
     };
+    const beginInteraction = () => {
+      isInteractingRef.current = true;
+    };
+    const endInteraction = () => {
+      isInteractingRef.current = false;
+      syncViewport();
+      dispatch(advanceFakeTracks());
+    };
 
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl(), "top-right");
@@ -67,6 +76,8 @@ export default function MapLibreLayerDemo() {
       }
 
       const timer = window.setInterval(() => {
+        if (isInteractingRef.current) return;
+
         dispatch(advanceFakeTracks());
       }, 1000);
 
@@ -75,7 +86,8 @@ export default function MapLibreLayerDemo() {
       });
     });
 
-    map.on("moveend", syncViewport);
+    map.on("movestart", beginInteraction);
+    map.on("moveend", endInteraction);
     map.on("pitchend", syncViewport);
     map.on("rotateend", syncViewport);
 
