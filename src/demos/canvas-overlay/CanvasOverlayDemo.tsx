@@ -17,10 +17,7 @@ import {
 } from "../../store/tracksSlice";
 import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
-import {
-  TRACK_COUNT,
-  TRACK_UPDATE_INTERVAL_MS,
-} from "../shared/demoConfig";
+import { TRACK_UPDATE_INTERVAL_MS } from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
 import {
   drawTracksOnCanvas,
@@ -28,7 +25,11 @@ import {
   type CanvasTrackImages,
 } from "./drawTracksOnCanvas";
 
-export default function CanvasOverlayDemo() {
+interface CanvasOverlayDemoProps {
+  trackCount: number;
+}
+
+export default function CanvasOverlayDemo({ trackCount }: CanvasOverlayDemoProps) {
   const dispatch = useAppDispatch();
   const viewport = useAppSelector(selectMapViewport);
   const tracks = useAppSelector(selectPackedTracks);
@@ -47,6 +48,10 @@ export default function CanvasOverlayDemo() {
   useEffect(() => {
     viewportRef.current = viewport;
   }, [viewport]);
+
+  useEffect(() => {
+    dispatch(setTracks(createFakeTracks(trackCount)));
+  }, [dispatch, trackCount]);
 
   useEffect(() => {
     tracksRef.current = tracks;
@@ -102,10 +107,6 @@ export default function CanvasOverlayDemo() {
 
     map.on("load", async () => {
       imagesRef.current = await loadCanvasTrackImages();
-
-      if (trackTotalRef.current === 0) {
-        dispatch(setTracks(createFakeTracks(TRACK_COUNT)));
-      }
 
       draw();
 

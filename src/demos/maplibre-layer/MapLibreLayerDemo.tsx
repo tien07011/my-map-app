@@ -18,14 +18,17 @@ import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
 import {
   MAPLIBRE_MAX_RENDERED_TRACKS,
-  TRACK_COUNT,
   TRACK_UPDATE_INTERVAL_MS,
 } from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
 import { addTrackLayer, updateTrackSource } from "./maplibreTrackLayer";
 import { tracksToGeoJson } from "./tracksToGeoJson";
 
-export default function MapLibreLayerDemo() {
+interface MapLibreLayerDemoProps {
+  trackCount: number;
+}
+
+export default function MapLibreLayerDemo({ trackCount }: MapLibreLayerDemoProps) {
   const dispatch = useAppDispatch();
   const viewport = useAppSelector(selectMapViewport);
   const tracks = useAppSelector(selectPackedTracks);
@@ -42,6 +45,10 @@ export default function MapLibreLayerDemo() {
   useEffect(() => {
     viewportRef.current = viewport;
   }, [viewport]);
+
+  useEffect(() => {
+    dispatch(setTracks(createFakeTracks(trackCount)));
+  }, [dispatch, trackCount]);
 
   useEffect(() => {
     trackTotalRef.current = trackTotal;
@@ -93,10 +100,6 @@ export default function MapLibreLayerDemo() {
     map.on("load", async () => {
       await addTrackLayer(map);
       isTrackLayerReadyRef.current = true;
-
-      if (trackTotalRef.current === 0) {
-        dispatch(setTracks(createFakeTracks(TRACK_COUNT)));
-      }
 
       updateVisibleTracks();
 
