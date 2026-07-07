@@ -17,7 +17,10 @@ import {
 } from "../../store/tracksSlice";
 import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
-import { TRACK_COUNT } from "../shared/demoConfig";
+import {
+  TRACK_COUNT,
+  TRACK_UPDATE_INTERVAL_MS,
+} from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
 import {
   drawTracksOnCanvas,
@@ -110,7 +113,7 @@ export default function CanvasOverlayDemo() {
         if (isInteractingRef.current) return;
 
         dispatch(advanceFakeTracks());
-      }, 1000);
+      }, TRACK_UPDATE_INTERVAL_MS);
 
       map.once("remove", () => {
         window.clearInterval(timer);

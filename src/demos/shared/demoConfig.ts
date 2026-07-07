@@ -1,1 +1,3 @@
-export const TRACK_COUNT = 10000;
+export const TRACK_COUNT = 50000;
+export const TRACK_UPDATE_INTERVAL_MS = 10000;
+export const MAPLIBRE_MAX_RENDERED_TRACKS = 20000;

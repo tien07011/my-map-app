@@ -16,7 +16,11 @@ import {
 } from "../../store/tracksSlice";
 import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
-import { TRACK_COUNT } from "../shared/demoConfig";
+import {
+  MAPLIBRE_MAX_RENDERED_TRACKS,
+  TRACK_COUNT,
+  TRACK_UPDATE_INTERVAL_MS,
+} from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
 import { addTrackLayer, updateTrackSource } from "./maplibreTrackLayer";
 import { tracksToGeoJson } from "./tracksToGeoJson";
@@ -31,6 +35,7 @@ export default function MapLibreLayerDemo() {
   const trackTotalRef = useRef(0);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const viewportRef = useRef(viewport);
+  const tracksRef = useRef(tracks);
   const isInteractingRef = useRef(false);
   const isTrackLayerReadyRef = useRef(false);
 
@@ -40,7 +45,8 @@ export default function MapLibreLayerDemo() {
 
   useEffect(() => {
     trackTotalRef.current = trackTotal;
-  }, [trackTotal]);
+    tracksRef.current = tracks;
+  }, [tracks, trackTotal, trackVersion]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -49,6 +55,24 @@ export default function MapLibreLayerDemo() {
     const syncViewport = () => {
       dispatch(setMapViewport(getMapViewport(map)));
     };
+    const updateVisibleTracks = () => {
+      if (!isTrackLayerReadyRef.current || trackTotalRef.current === 0) return;
+
+      const bounds = map.getBounds();
+
+      updateTrackSource(
+        map,
+        tracksToGeoJson(tracksRef.current, {
+          bounds: {
+            west: bounds.getWest() - 1,
+            east: bounds.getEast() + 1,
+            south: bounds.getSouth() - 1,
+            north: bounds.getNorth() + 1,
+          },
+          maxFeatures: MAPLIBRE_MAX_RENDERED_TRACKS,
+        })
+      );
+    };
     const beginInteraction = () => {
       isInteractingRef.current = true;
     };
@@ -56,6 +80,11 @@ export default function MapLibreLayerDemo() {
       isInteractingRef.current = false;
       syncViewport();
       dispatch(advanceFakeTracks());
+      updateVisibleTracks();
+    };
+    const syncViewportAndTracks = () => {
+      syncViewport();
+      updateVisibleTracks();
     };
 
     mapRef.current = map;
@@ -69,11 +98,14 @@ export default function MapLibreLayerDemo() {
         dispatch(setTracks(createFakeTracks(TRACK_COUNT)));
       }
 
+      updateVisibleTracks();
+
       const timer = window.setInterval(() => {
         if (isInteractingRef.current) return;
 
         dispatch(advanceFakeTracks());
-      }, 1000);
+        updateVisibleTracks();
+      }, TRACK_UPDATE_INTERVAL_MS);
 
       map.once("remove", () => {
         window.clearInterval(timer);
@@ -82,8 +114,8 @@ export default function MapLibreLayerDemo() {
 
     map.on("movestart", beginInteraction);
     map.on("moveend", endInteraction);
-    map.on("pitchend", syncViewport);
-    map.on("rotateend", syncViewport);
+    map.on("pitchend", syncViewportAndTracks);
+    map.on("rotateend", syncViewportAndTracks);
 
     return () => {
       syncViewport();
@@ -98,7 +130,20 @@ export default function MapLibreLayerDemo() {
 
     if (!map || !isTrackLayerReadyRef.current || trackTotal === 0) return;
 
-    updateTrackSource(map, tracksToGeoJson(tracks));
+    const bounds = map.getBounds();
+
+    updateTrackSource(
+      map,
+      tracksToGeoJson(tracks, {
+        bounds: {
+          west: bounds.getWest() - 1,
+          east: bounds.getEast() + 1,
+          south: bounds.getSouth() - 1,
+          north: bounds.getNorth() + 1,
+        },
+        maxFeatures: MAPLIBRE_MAX_RENDERED_TRACKS,
+      })
+    );
   }, [tracks, trackTotal, trackVersion]);
 
   return <div className="map" ref={containerRef} />;
