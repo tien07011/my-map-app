@@ -1,31 +1,30 @@
 import maplibregl from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 
-import aircraftIcon from "../../assets/air.svg?url";
-import vesselIcon from "../../assets/vessel.svg?url";
+import {
+  getTrackIconImageData,
+  loadTrackIconBitmaps,
+  TRACK_ICON_IMAGE_IDS,
+} from "../shared/trackIcons";
 
 export const TRACK_SOURCE_ID = "tracks-source";
 export const TRACK_LAYER_ID = "tracks-layer";
 
-const loadImage = (url: string): Promise<HTMLImageElement> => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = url;
-  });
-};
-
 export const addTrackImages = async (map: maplibregl.Map) => {
-  const aircraft = await loadImage(aircraftIcon);
-  const vessel = await loadImage(vesselIcon);
+  const icons = await loadTrackIconBitmaps();
 
-  if (!map.hasImage("aircraft")) {
-    map.addImage("aircraft", aircraft);
+  if (!map.hasImage(TRACK_ICON_IMAGE_IDS.aircraft)) {
+    map.addImage(
+      TRACK_ICON_IMAGE_IDS.aircraft,
+      getTrackIconImageData(icons.aircraft)
+    );
   }
 
-  if (!map.hasImage("vessel")) {
-    map.addImage("vessel", vessel);
+  if (!map.hasImage(TRACK_ICON_IMAGE_IDS.vessel)) {
+    map.addImage(
+      TRACK_ICON_IMAGE_IDS.vessel,
+      getTrackIconImageData(icons.vessel)
+    );
   }
 };
 
@@ -52,12 +51,12 @@ export const addTrackLayer = async (map: maplibregl.Map) => {
           "match",
           ["get", "type"],
           "aircraft",
-          "aircraft",
+          TRACK_ICON_IMAGE_IDS.aircraft,
           "vessel",
-          "vessel",
-          "aircraft",
+          TRACK_ICON_IMAGE_IDS.vessel,
+          TRACK_ICON_IMAGE_IDS.aircraft,
         ],
-        "icon-size": 0.03,
+        "icon-size": 1,
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
         "icon-rotation-alignment": "map",

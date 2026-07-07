@@ -1,11 +1,15 @@
-import type { EntityId } from "@reduxjs/toolkit";
 import type maplibregl from "maplibre-gl";
 
-import aircraftIcon from "../../assets/air.svg?url";
-import vesselIcon from "../../assets/vessel.svg?url";
-import type { Track } from "../../models/track.model";
+import {
+  TRACK_TYPE_AIRCRAFT,
+  type PackedTracksState,
+} from "../../store/tracksSlice";
+import {
+  loadTrackIconBitmaps,
+  TRACK_ICON_SIZE,
+  type TrackIconBitmaps,
+} from "../shared/trackIcons";
 
-const ICON_SIZE = 24;
 const ROTATION_BUCKETS = 360;
 
 export interface CanvasTrackImages {
@@ -13,32 +17,22 @@ export interface CanvasTrackImages {
   vessel: HTMLCanvasElement[];
 }
 
-const loadImage = (url: string): Promise<HTMLImageElement> => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = url;
-  });
-};
-
 export const loadCanvasTrackImages = async (): Promise<CanvasTrackImages> => {
-  const [aircraft, vessel] = await Promise.all([
-    loadImage(aircraftIcon),
-    loadImage(vesselIcon),
-  ]);
+  const icons = await loadTrackIconBitmaps();
 
   return {
-    aircraft: createRotatedIconCache(aircraft),
-    vessel: createRotatedIconCache(vessel),
+    aircraft: createRotatedIconCache(icons.aircraft),
+    vessel: createRotatedIconCache(icons.vessel),
   };
 };
 
-const createRotatedIconCache = (image: HTMLImageElement) => {
+const createRotatedIconCache = (
+  image: TrackIconBitmaps[keyof TrackIconBitmaps]
+) => {
   return Array.from({ length: ROTATION_BUCKETS }, (_, heading) => {
     const canvas = document.createElement("canvas");
     const rotation = (heading * Math.PI) / 180;
-    const size = Math.ceil(ICON_SIZE * 1.5);
+    const size = Math.ceil(TRACK_ICON_SIZE * 1.5);
     const context = canvas.getContext("2d");
 
     canvas.width = size;
@@ -50,10 +44,10 @@ const createRotatedIconCache = (image: HTMLImageElement) => {
     context.rotate(rotation);
     context.drawImage(
       image,
-      -ICON_SIZE / 2,
-      -ICON_SIZE / 2,
-      ICON_SIZE,
-      ICON_SIZE
+      -TRACK_ICON_SIZE / 2,
+      -TRACK_ICON_SIZE / 2,
+      TRACK_ICON_SIZE,
+      TRACK_ICON_SIZE
     );
 
     return canvas;
@@ -84,11 +78,12 @@ const drawTrack = (
   context: CanvasRenderingContext2D,
   images: CanvasTrackImages,
   point: { x: number; y: number },
-  track: Track
+  type: number,
+  heading: number
 ) => {
-  const iconCache = track.type === "aircraft" ? images.aircraft : images.vessel;
-  const heading = Math.round(track.heading) % ROTATION_BUCKETS;
-  const image = iconCache[heading < 0 ? heading + ROTATION_BUCKETS : heading];
+  const iconCache = type === TRACK_TYPE_AIRCRAFT ? images.aircraft : images.vessel;
+  const rotation = Math.round(heading) % ROTATION_BUCKETS;
+  const image = iconCache[rotation < 0 ? rotation + ROTATION_BUCKETS : rotation];
 
   context.drawImage(image, point.x - image.width / 2, point.y - image.height / 2);
 };
@@ -97,8 +92,7 @@ export const drawTracksOnCanvas = (
   map: maplibregl.Map,
   canvas: HTMLCanvasElement,
   images: CanvasTrackImages,
-  ids: EntityId[],
-  entities: Record<EntityId, Track | undefined>
+  tracks: PackedTracksState
 ) => {
   const mapCanvas = map.getCanvas();
   const mapCanvasRect = mapCanvas.getBoundingClientRect();
@@ -118,21 +112,19 @@ export const drawTracksOnCanvas = (
 
   context.clearRect(0, 0, width, height);
 
-  for (const id of ids) {
-    const track = entities[id];
-
-    if (!track) continue;
-
+  for (let index = 0; index < tracks.ids.length; index += 1) {
+    const lng = tracks.lng[index];
+    const lat = tracks.lat[index];
     if (
-      track.lng < west ||
-      track.lng > east ||
-      track.lat < south ||
-      track.lat > north
+      lng < west ||
+      lng > east ||
+      lat < south ||
+      lat > north
     ) {
       continue;
     }
 
-    const point = map.project([track.lng, track.lat]);
+    const point = map.project([lng, lat]);
     const canvasPoint = {
       x: point.x + offsetX,
       y: point.y + offsetY,
@@ -147,6 +139,6 @@ export const drawTracksOnCanvas = (
       continue;
     }
 
-    drawTrack(context, images, canvasPoint, track);
+    drawTrack(context, images, canvasPoint, tracks.types[index], tracks.heading[index]);
   }
 };

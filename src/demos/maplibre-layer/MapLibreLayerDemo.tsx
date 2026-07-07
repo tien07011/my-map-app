@@ -1,9 +1,7 @@
 import { useEffect, useRef } from "react";
-import type { EntityId } from "@reduxjs/toolkit";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import type { Track } from "../../models/track.model";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import {
   selectMapViewport,
@@ -11,8 +9,8 @@ import {
 } from "../../store/mapViewportSlice";
 import {
   advanceFakeTracks,
-  selectTrackEntities,
-  selectTrackIds,
+  selectPackedTracks,
+  selectTrackVersion,
   selectTrackTotal,
   setTracks,
 } from "../../store/tracksSlice";
@@ -26,12 +24,10 @@ import { tracksToGeoJson } from "./tracksToGeoJson";
 export default function MapLibreLayerDemo() {
   const dispatch = useAppDispatch();
   const viewport = useAppSelector(selectMapViewport);
-  const trackIds = useAppSelector(selectTrackIds);
-  const trackEntities = useAppSelector(selectTrackEntities);
+  const tracks = useAppSelector(selectPackedTracks);
+  const trackVersion = useAppSelector(selectTrackVersion);
   const trackTotal = useAppSelector(selectTrackTotal);
   const containerRef = useRef<HTMLDivElement>(null);
-  const trackEntitiesRef = useRef<Record<EntityId, Track | undefined>>({});
-  const trackIdsRef = useRef<EntityId[]>([]);
   const trackTotalRef = useRef(0);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const viewportRef = useRef(viewport);
@@ -43,10 +39,8 @@ export default function MapLibreLayerDemo() {
   }, [viewport]);
 
   useEffect(() => {
-    trackIdsRef.current = trackIds;
-    trackEntitiesRef.current = trackEntities;
     trackTotalRef.current = trackTotal;
-  }, [trackEntities, trackIds, trackTotal]);
+  }, [trackTotal]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -104,8 +98,8 @@ export default function MapLibreLayerDemo() {
 
     if (!map || !isTrackLayerReadyRef.current || trackTotal === 0) return;
 
-    updateTrackSource(map, tracksToGeoJson(trackIds, trackEntities));
-  }, [trackEntities, trackIds, trackTotal]);
+    updateTrackSource(map, tracksToGeoJson(tracks));
+  }, [tracks, trackTotal, trackVersion]);
 
   return <div className="map" ref={containerRef} />;
 }

@@ -1,9 +1,7 @@
 import { useEffect, useRef } from "react";
-import type { EntityId } from "@reduxjs/toolkit";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import type { Track } from "../../models/track.model";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import {
   selectMapViewport,
@@ -11,10 +9,11 @@ import {
 } from "../../store/mapViewportSlice";
 import {
   advanceFakeTracks,
-  selectTrackEntities,
-  selectTrackIds,
+  selectPackedTracks,
+  selectTrackVersion,
   selectTrackTotal,
   setTracks,
+  type PackedTracksState,
 } from "../../store/tracksSlice";
 import { createFakeTracks } from "../../utils/fakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
@@ -29,15 +28,14 @@ import {
 export default function CanvasOverlayDemo() {
   const dispatch = useAppDispatch();
   const viewport = useAppSelector(selectMapViewport);
-  const trackIds = useAppSelector(selectTrackIds);
-  const trackEntities = useAppSelector(selectTrackEntities);
+  const tracks = useAppSelector(selectPackedTracks);
+  const trackVersion = useAppSelector(selectTrackVersion);
   const trackTotal = useAppSelector(selectTrackTotal);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const imagesRef = useRef<CanvasTrackImages | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const trackEntitiesRef = useRef<Record<EntityId, Track | undefined>>({});
-  const trackIdsRef = useRef<EntityId[]>([]);
+  const tracksRef = useRef<PackedTracksState>(tracks);
   const trackTotalRef = useRef(0);
   const isInteractingRef = useRef(false);
   const lastDrawAtRef = useRef(0);
@@ -48,8 +46,7 @@ export default function CanvasOverlayDemo() {
   }, [viewport]);
 
   useEffect(() => {
-    trackIdsRef.current = trackIds;
-    trackEntitiesRef.current = trackEntities;
+    tracksRef.current = tracks;
     trackTotalRef.current = trackTotal;
 
     const map = mapRef.current;
@@ -58,8 +55,8 @@ export default function CanvasOverlayDemo() {
 
     if (!map || !canvas || !images || !map.loaded()) return;
 
-    drawTracksOnCanvas(map, canvas, images, trackIds, trackEntities);
-  }, [trackEntities, trackIds, trackTotal]);
+    drawTracksOnCanvas(map, canvas, images, tracks);
+  }, [tracks, trackTotal, trackVersion]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -93,8 +90,7 @@ export default function CanvasOverlayDemo() {
         map,
         canvasRef.current,
         imagesRef.current,
-        trackIdsRef.current,
-        trackEntitiesRef.current
+        tracksRef.current
       );
     };
 

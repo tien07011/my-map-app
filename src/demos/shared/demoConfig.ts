@@ -1,1 +1,1 @@
-export const TRACK_COUNT = 100000;
+export const TRACK_COUNT = 10000;

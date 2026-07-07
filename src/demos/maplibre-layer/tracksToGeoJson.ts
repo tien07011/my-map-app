@@ -1,31 +1,26 @@
-import type { EntityId } from "@reduxjs/toolkit";
+import {
+  TRACK_TYPE_AIRCRAFT,
+  type PackedTracksState,
+} from "../../store/tracksSlice";
 
-import type { Track } from "../../models/track.model";
-
-export const tracksToGeoJson = (
-  ids: EntityId[],
-  entities: Record<EntityId, Track | undefined>
-) => {
+export const tracksToGeoJson = (tracks: PackedTracksState) => {
   const features = [];
 
-  for (const id of ids) {
-    const track = entities[id];
-
-    if (!track) continue;
-
+  for (let index = 0; index < tracks.ids.length; index += 1) {
     features.push({
       type: "Feature" as const,
       geometry: {
         type: "Point" as const,
-        coordinates: [track.lng, track.lat],
+        coordinates: [tracks.lng[index], tracks.lat[index]],
       },
       properties: {
-        id: track.id,
-        name: track.name,
-        type: track.type,
-        heading: track.heading,
-        speed: track.speed,
-        altitude: track.altitude,
+        id: tracks.ids[index],
+        name: tracks.names[index],
+        type:
+          tracks.types[index] === TRACK_TYPE_AIRCRAFT ? "aircraft" : "vessel",
+        heading: tracks.heading[index],
+        speed: tracks.speed[index],
+        altitude: tracks.altitude[index],
       },
     });
   }
