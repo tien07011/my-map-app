@@ -9,13 +9,14 @@ import {
 } from "../../store/mapViewportSlice";
 import {
   advanceFakeTracks,
+  clearTracks,
   selectPackedTracks,
   selectTrackVersion,
   selectTrackTotal,
-  setTracks,
+  setPackedTracks,
   type PackedTracksState,
 } from "../../store/tracksSlice";
-import { createFakeTracks } from "../../utils/fakeTracks";
+import { loadFakeTracks } from "../../utils/loadFakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
 import { TRACK_UPDATE_INTERVAL_MS } from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
@@ -40,7 +41,7 @@ export default function CanvasOverlayDemo({ trackCount }: CanvasOverlayDemoProps
   const imagesRef = useRef<CanvasTrackImages | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const tracksRef = useRef<PackedTracksState>(tracks);
-  const trackTotalRef = useRef(0);
+  const trackTotalRef = useRef(trackTotal);
   const isInteractingRef = useRef(false);
   const lastDrawAtRef = useRef(0);
   const viewportRef = useRef(viewport);
@@ -50,7 +51,12 @@ export default function CanvasOverlayDemo({ trackCount }: CanvasOverlayDemoProps
   }, [viewport]);
 
   useEffect(() => {
-    dispatch(setTracks(createFakeTracks(trackCount)));
+    if (trackTotalRef.current === trackCount) return;
+
+    dispatch(clearTracks());
+    return loadFakeTracks(trackCount, (nextTracks) => {
+      dispatch(setPackedTracks(nextTracks));
+    });
   }, [dispatch, trackCount]);
 
   useEffect(() => {
@@ -105,7 +111,7 @@ export default function CanvasOverlayDemo({ trackCount }: CanvasOverlayDemoProps
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl(), "top-right");
 
-    map.on("load", async () => {
+    map.once("style.load", async () => {
       imagesRef.current = await loadCanvasTrackImages();
 
       draw();

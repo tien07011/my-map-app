@@ -1,6 +1,11 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 import type { Track } from "../models/track.model";
+import {
+  buildTrackGrid,
+  getTrackName,
+  TRACK_HEADING_SCALE,
+} from "../utils/packedTracks";
 import type { RootState } from "./store";
 
 export const TRACK_TYPE_AIRCRAFT = 1;
@@ -11,262 +16,172 @@ export type PackedTrackType =
   | typeof TRACK_TYPE_VESSEL;
 
 export interface PackedTracksState {
-  ids: number[];
-  idToIndex: Record<number, number>;
-  names: string[];
+  ids: Uint32Array;
   types: Uint8Array;
   lat: Float32Array;
   lng: Float32Array;
-  heading: Float32Array;
-  speed: Float32Array;
-  altitude: Float32Array;
-  updatedAt: Float64Array;
+  heading: Uint16Array;
+  speed: Uint16Array;
+  altitude: Uint16Array;
+  updatedAt: Uint32Array;
+  grid: {
+    offsets: Uint32Array;
+    indices: Uint32Array;
+  };
   version: number;
 }
 
-const EMPTY_UINT8 = new Uint8Array(0);
-const EMPTY_FLOAT32 = new Float32Array(0);
-const EMPTY_FLOAT64 = new Float64Array(0);
-
 const initialState: PackedTracksState = {
-  ids: [],
-  idToIndex: {},
-  names: [],
-  types: EMPTY_UINT8,
-  lat: EMPTY_FLOAT32,
-  lng: EMPTY_FLOAT32,
-  heading: EMPTY_FLOAT32,
-  speed: EMPTY_FLOAT32,
-  altitude: EMPTY_FLOAT32,
-  updatedAt: EMPTY_FLOAT64,
+  ids: new Uint32Array(0),
+  types: new Uint8Array(0),
+  lat: new Float32Array(0),
+  lng: new Float32Array(0),
+  heading: new Uint16Array(0),
+  speed: new Uint16Array(0),
+  altitude: new Uint16Array(0),
+  updatedAt: new Uint32Array(0),
+  grid: { offsets: new Uint32Array(0), indices: new Uint32Array(0) },
   version: 0,
 };
 
-const random = (min: number, max: number) =>
-  Math.random() * (max - min) + min;
-
+const random = (min: number, max: number) => Math.random() * (max - min) + min;
 const toPackedType = (type: Track["type"]): PackedTrackType =>
   type === "aircraft" ? TRACK_TYPE_AIRCRAFT : TRACK_TYPE_VESSEL;
-
-const toTrackType = (type: PackedTrackType): Track["type"] =>
+const toTrackType = (type: number): Track["type"] =>
   type === TRACK_TYPE_AIRCRAFT ? "aircraft" : "vessel";
 
-const createIdIndex = (ids: number[]) => {
-  const idToIndex: Record<number, number> = {};
-
-  ids.forEach((id, index) => {
-    idToIndex[id] = index;
-  });
-
-  return idToIndex;
-};
-
-const packTracks = (tracks: Track[]): PackedTracksState => {
-  const size = tracks.length;
-  const ids = new Array<number>(size);
-  const names = new Array<string>(size);
-  const types = new Uint8Array(size);
-  const lat = new Float32Array(size);
-  const lng = new Float32Array(size);
-  const heading = new Float32Array(size);
-  const speed = new Float32Array(size);
-  const altitude = new Float32Array(size);
-  const updatedAt = new Float64Array(size);
-
-  tracks.forEach((track, index) => {
-    ids[index] = track.id;
-    names[index] = track.name;
-    types[index] = toPackedType(track.type);
-    lat[index] = track.lat;
-    lng[index] = track.lng;
-    heading[index] = track.heading;
-    speed[index] = track.speed;
-    altitude[index] = track.altitude;
-    updatedAt[index] = track.updatedAt;
-  });
-
-  return {
-    ids,
-    idToIndex: createIdIndex(ids),
-    names,
-    types,
-    lat,
-    lng,
-    heading,
-    speed,
-    altitude,
-    updatedAt,
-    version: 0,
-  };
+const findTrackIndex = (state: PackedTracksState, id: number) => {
+  const likelyIndex = id - 1;
+  if (state.ids[likelyIndex] === id) return likelyIndex;
+  return state.ids.findIndex((candidate) => candidate === id);
 };
 
 const unpackTrack = (state: PackedTracksState, index: number): Track => ({
   id: state.ids[index],
-  name: state.names[index],
-  type: toTrackType(state.types[index] as PackedTrackType),
+  name: getTrackName(state, index),
+  type: toTrackType(state.types[index]),
   lat: state.lat[index],
   lng: state.lng[index],
-  heading: state.heading[index],
+  heading: state.heading[index] / TRACK_HEADING_SCALE,
   speed: state.speed[index],
   altitude: state.altitude[index],
-  updatedAt: state.updatedAt[index],
+  updatedAt: state.updatedAt[index] * 1000,
 });
 
-const resizeTypedArray = <T extends Uint8Array | Float32Array | Float64Array>(
+const resize = <T extends Uint8Array | Uint16Array | Uint32Array | Float32Array>(
   TypedArray: { new (size: number): T },
   values: T,
-  nextSize: number
+  size: number
 ) => {
-  const next = new TypedArray(nextSize);
-  next.set(values.subarray(0, Math.min(values.length, nextSize)));
+  const next = new TypedArray(size);
+  next.set(values.subarray(0, Math.min(values.length, size)));
   return next;
 };
 
-const appendTrack = (state: PackedTracksState, track: Track) => {
-  const index = state.ids.length;
-  const nextSize = index + 1;
-
-  state.ids.push(track.id);
-  state.names.push(track.name);
-  state.idToIndex[track.id] = index;
-  state.types = resizeTypedArray(Uint8Array, state.types, nextSize);
-  state.lat = resizeTypedArray(Float32Array, state.lat, nextSize);
-  state.lng = resizeTypedArray(Float32Array, state.lng, nextSize);
-  state.heading = resizeTypedArray(Float32Array, state.heading, nextSize);
-  state.speed = resizeTypedArray(Float32Array, state.speed, nextSize);
-  state.altitude = resizeTypedArray(Float32Array, state.altitude, nextSize);
-  state.updatedAt = resizeTypedArray(Float64Array, state.updatedAt, nextSize);
-
-  writeTrackAt(state, index, track);
+const resizeState = (state: PackedTracksState, size: number) => {
+  state.ids = resize(Uint32Array, state.ids, size);
+  state.types = resize(Uint8Array, state.types, size);
+  state.lat = resize(Float32Array, state.lat, size);
+  state.lng = resize(Float32Array, state.lng, size);
+  state.heading = resize(Uint16Array, state.heading, size);
+  state.speed = resize(Uint16Array, state.speed, size);
+  state.altitude = resize(Uint16Array, state.altitude, size);
+  state.updatedAt = resize(Uint32Array, state.updatedAt, size);
 };
 
 const writeTrackAt = (state: PackedTracksState, index: number, track: Track) => {
   state.ids[index] = track.id;
-  state.names[index] = track.name;
   state.types[index] = toPackedType(track.type);
   state.lat[index] = track.lat;
   state.lng[index] = track.lng;
-  state.heading[index] = track.heading;
-  state.speed[index] = track.speed;
-  state.altitude[index] = track.altitude;
-  state.updatedAt[index] = track.updatedAt;
+  state.heading[index] = Math.round(track.heading * TRACK_HEADING_SCALE);
+  state.speed[index] = Math.round(track.speed);
+  state.altitude[index] = Math.round(track.altitude);
+  state.updatedAt[index] = Math.floor(track.updatedAt / 1000);
 };
 
-const removeTrackAt = (state: PackedTracksState, index: number) => {
-  const size = state.ids.length;
-  const nextSize = size - 1;
-
-  state.ids.splice(index, 1);
-  state.names.splice(index, 1);
-
-  const types = new Uint8Array(nextSize);
-  const lat = new Float32Array(nextSize);
-  const lng = new Float32Array(nextSize);
-  const heading = new Float32Array(nextSize);
-  const speed = new Float32Array(nextSize);
-  const altitude = new Float32Array(nextSize);
-  const updatedAt = new Float64Array(nextSize);
-
-  if (index > 0) {
-    types.set(state.types.subarray(0, index));
-    lat.set(state.lat.subarray(0, index));
-    lng.set(state.lng.subarray(0, index));
-    heading.set(state.heading.subarray(0, index));
-    speed.set(state.speed.subarray(0, index));
-    altitude.set(state.altitude.subarray(0, index));
-    updatedAt.set(state.updatedAt.subarray(0, index));
-  }
-
-  if (index < nextSize) {
-    types.set(state.types.subarray(index + 1), index);
-    lat.set(state.lat.subarray(index + 1), index);
-    lng.set(state.lng.subarray(index + 1), index);
-    heading.set(state.heading.subarray(index + 1), index);
-    speed.set(state.speed.subarray(index + 1), index);
-    altitude.set(state.altitude.subarray(index + 1), index);
-    updatedAt.set(state.updatedAt.subarray(index + 1), index);
-  }
-
-  state.types = types;
-  state.lat = lat;
-  state.lng = lng;
-  state.heading = heading;
-  state.speed = speed;
-  state.altitude = altitude;
-  state.updatedAt = updatedAt;
-  state.idToIndex = createIdIndex(state.ids);
+const rebuildGrid = (state: PackedTracksState) => {
+  state.grid = buildTrackGrid(state.lng, state.lat);
 };
 
 const tracksSlice = createSlice({
   name: "tracks",
   initialState,
   reducers: {
-    setTracks(_state, action: PayloadAction<Track[]>) {
-      return packTracks(action.payload);
+    setPackedTracks(_state, action: PayloadAction<PackedTracksState>) {
+      return action.payload;
     },
     addTrack(state, action: PayloadAction<Track>) {
-      if (state.idToIndex[action.payload.id] !== undefined) return;
-
-      appendTrack(state, action.payload);
+      if (findTrackIndex(state, action.payload.id) >= 0) return;
+      const index = state.ids.length;
+      resizeState(state, index + 1);
+      writeTrackAt(state, index, action.payload);
+      rebuildGrid(state);
       state.version += 1;
     },
     updateTrack(state, action: PayloadAction<Track>) {
-      const index = state.idToIndex[action.payload.id];
-
-      if (index === undefined) return;
-
+      const index = findTrackIndex(state, action.payload.id);
+      if (index < 0) return;
       writeTrackAt(state, index, action.payload);
+      rebuildGrid(state);
       state.version += 1;
     },
     upsertTrack(state, action: PayloadAction<Track>) {
-      const index = state.idToIndex[action.payload.id];
-
-      if (index === undefined) {
-        appendTrack(state, action.payload);
+      const index = findTrackIndex(state, action.payload.id);
+      if (index < 0) {
+        const nextIndex = state.ids.length;
+        resizeState(state, nextIndex + 1);
+        writeTrackAt(state, nextIndex, action.payload);
       } else {
         writeTrackAt(state, index, action.payload);
       }
-
+      rebuildGrid(state);
       state.version += 1;
     },
     removeTrack(state, action: PayloadAction<number>) {
-      const index = state.idToIndex[action.payload];
-
-      if (index === undefined) return;
-
-      removeTrackAt(state, index);
+      const index = findTrackIndex(state, action.payload);
+      if (index < 0) return;
+      const last = state.ids.length - 1;
+      if (index !== last) {
+        state.ids[index] = state.ids[last];
+        state.types[index] = state.types[last];
+        state.lat[index] = state.lat[last];
+        state.lng[index] = state.lng[last];
+        state.heading[index] = state.heading[last];
+        state.speed[index] = state.speed[last];
+        state.altitude[index] = state.altitude[last];
+        state.updatedAt[index] = state.updatedAt[last];
+      }
+      resizeState(state, last);
+      rebuildGrid(state);
       state.version += 1;
     },
     clearTracks() {
-      return { ...initialState, version: 0 };
+      return initialState;
     },
     advanceFakeTracks(state) {
-      const now = Date.now();
-
+      const now = Math.floor(Date.now() / 1000);
       for (let index = 0; index < state.ids.length; index += 1) {
         const isAircraft = state.types[index] === TRACK_TYPE_AIRCRAFT;
         const distance = state.speed[index] / 3600 / (isAircraft ? 30 : 6);
-        const rad = (state.heading[index] * Math.PI) / 180;
-
-        state.lat[index] += Math.cos(rad) * distance;
-        state.lng[index] += Math.sin(rad) * distance;
-        state.heading[index] =
-          (state.heading[index] +
-            random(isAircraft ? -10 : -3, isAircraft ? 10 : 3) +
-            360) %
-          360;
-        state.speed[index] = isAircraft
+        const heading = state.heading[index] / TRACK_HEADING_SCALE;
+        const rad = (heading * Math.PI) / 180;
+        state.lat[index] = Math.max(-89.9, Math.min(89.9, state.lat[index] + Math.cos(rad) * distance));
+        const nextLng = state.lng[index] + Math.sin(rad) * distance;
+        state.lng[index] = ((nextLng + 180) % 360 + 360) % 360 - 180;
+        state.heading[index] = Math.round(
+          ((heading + random(isAircraft ? -10 : -3, isAircraft ? 10 : 3) + 360) % 360) *
+            TRACK_HEADING_SCALE
+        );
+        state.speed[index] = Math.round(isAircraft
           ? Math.max(300, Math.min(950, state.speed[index] + random(-30, 30)))
-          : Math.max(4, Math.min(45, state.speed[index] + random(-2, 2)));
-        state.altitude[index] = isAircraft
-          ? Math.max(
-              1000,
-              Math.min(13000, state.altitude[index] + random(-200, 200))
-            )
-          : 0;
+          : Math.max(4, Math.min(45, state.speed[index] + random(-2, 2))));
+        state.altitude[index] = Math.round(isAircraft
+          ? Math.max(1000, Math.min(13000, state.altitude[index] + random(-200, 200)))
+          : 0);
         state.updatedAt[index] = now;
       }
-
+      rebuildGrid(state);
       state.version += 1;
     },
   },
@@ -277,7 +192,7 @@ export const {
   advanceFakeTracks,
   clearTracks,
   removeTrack,
-  setTracks,
+  setPackedTracks,
   updateTrack,
   upsertTrack,
 } = tracksSlice.actions;
@@ -287,19 +202,16 @@ export const selectTrackIds = (state: RootState) => state.tracks.ids;
 export const selectTrackTotal = (state: RootState) => state.tracks.ids.length;
 export const selectTrackVersion = (state: RootState) => state.tracks.version;
 export const selectTracks = (state: RootState) =>
-  state.tracks.ids.map((_, index) => unpackTrack(state.tracks, index));
+  Array.from(state.tracks.ids, (_, index) => unpackTrack(state.tracks, index));
 export const selectTrackById = (state: RootState, id: number) => {
-  const index = state.tracks.idToIndex[id];
-
-  return index === undefined ? undefined : unpackTrack(state.tracks, index);
+  const index = findTrackIndex(state.tracks, id);
+  return index < 0 ? undefined : unpackTrack(state.tracks, index);
 };
 export const selectTrackEntities = (state: RootState) => {
   const entities: Record<number, Track> = {};
-
   state.tracks.ids.forEach((id, index) => {
     entities[id] = unpackTrack(state.tracks, index);
   });
-
   return entities;
 };
 

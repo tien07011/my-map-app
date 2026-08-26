@@ -9,8 +9,13 @@ import {
   TRACK_ICON_SIZE,
   type TrackIconBitmaps,
 } from "../shared/trackIcons";
+import {
+  forEachTrackInBounds,
+  TRACK_HEADING_SCALE,
+} from "../../utils/packedTracks";
 
-const ROTATION_BUCKETS = 360;
+const ROTATION_BUCKETS = 72;
+const ROTATION_STEP = 360 / ROTATION_BUCKETS;
 
 export interface CanvasTrackImages {
   aircraft: HTMLCanvasElement[];
@@ -29,9 +34,9 @@ export const loadCanvasTrackImages = async (): Promise<CanvasTrackImages> => {
 const createRotatedIconCache = (
   image: TrackIconBitmaps[keyof TrackIconBitmaps]
 ) => {
-  return Array.from({ length: ROTATION_BUCKETS }, (_, heading) => {
+  return Array.from({ length: ROTATION_BUCKETS }, (_, bucket) => {
     const canvas = document.createElement("canvas");
-    const rotation = (heading * Math.PI) / 180;
+    const rotation = (bucket * ROTATION_STEP * Math.PI) / 180;
     const size = Math.ceil(TRACK_ICON_SIZE * 1.5);
     const context = canvas.getContext("2d");
 
@@ -82,7 +87,7 @@ const drawTrack = (
   heading: number
 ) => {
   const iconCache = type === TRACK_TYPE_AIRCRAFT ? images.aircraft : images.vessel;
-  const rotation = Math.round(heading) % ROTATION_BUCKETS;
+  const rotation = Math.round(heading / ROTATION_STEP) % ROTATION_BUCKETS;
   const image = iconCache[rotation < 0 ? rotation + ROTATION_BUCKETS : rotation];
 
   context.drawImage(image, point.x - image.width / 2, point.y - image.height / 2);
@@ -112,33 +117,28 @@ export const drawTracksOnCanvas = (
 
   context.clearRect(0, 0, width, height);
 
-  for (let index = 0; index < tracks.ids.length; index += 1) {
+  forEachTrackInBounds(tracks, { west, east, south, north }, (index) => {
     const lng = tracks.lng[index];
     const lat = tracks.lat[index];
-    if (
-      lng < west ||
-      lng > east ||
-      lat < south ||
-      lat > north
-    ) {
-      continue;
-    }
-
     const point = map.project([lng, lat]);
-    const canvasPoint = {
-      x: point.x + offsetX,
-      y: point.y + offsetY,
-    };
+    const x = point.x + offsetX;
+    const y = point.y + offsetY;
 
     if (
-      canvasPoint.x < -20 ||
-      canvasPoint.y < -20 ||
-      canvasPoint.x > width + 20 ||
-      canvasPoint.y > height + 20
+      x < -20 ||
+      y < -20 ||
+      x > width + 20 ||
+      y > height + 20
     ) {
-      continue;
+      return;
     }
 
-    drawTrack(context, images, canvasPoint, tracks.types[index], tracks.heading[index]);
-  }
+    drawTrack(
+      context,
+      images,
+      { x, y },
+      tracks.types[index],
+      tracks.heading[index] / TRACK_HEADING_SCALE
+    );
+  });
 };

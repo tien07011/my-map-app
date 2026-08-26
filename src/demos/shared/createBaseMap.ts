@@ -2,7 +2,7 @@ import maplibregl from "maplibre-gl";
 
 import type { MapViewport } from "../../store/mapViewportSlice";
 
-const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const MAP_STYLE_URL = "https://demotiles.maplibre.org/style.json";
 
 export const createBaseMap = (
   container: HTMLElement,
@@ -14,24 +14,6 @@ export const createBaseMap = (
     center: viewport.center,
     pitch: viewport.pitch,
     zoom: viewport.zoom,
-    style: {
-      version: 8,
-      sources: {
-        osm: {
-          type: "raster",
-          tiles: [TILE_URL],
-          tileSize: 256,
-          minzoom: 0,
-          maxzoom: 19,
-        },
-      },
-      layers: [
-        {
-          id: "osm",
-          type: "raster",
-          source: "osm",
-        },
-      ],
-    },
+    style: MAP_STYLE_URL,
   });
 };

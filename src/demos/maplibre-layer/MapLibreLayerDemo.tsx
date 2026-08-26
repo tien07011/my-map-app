@@ -9,20 +9,17 @@ import {
 } from "../../store/mapViewportSlice";
 import {
   advanceFakeTracks,
+  clearTracks,
   selectPackedTracks,
   selectTrackVersion,
   selectTrackTotal,
-  setTracks,
+  setPackedTracks,
 } from "../../store/tracksSlice";
-import { createFakeTracks } from "../../utils/fakeTracks";
+import { loadFakeTracks } from "../../utils/loadFakeTracks";
 import { createBaseMap } from "../shared/createBaseMap";
-import {
-  MAPLIBRE_MAX_RENDERED_TRACKS,
-  TRACK_UPDATE_INTERVAL_MS,
-} from "../shared/demoConfig";
+import { TRACK_UPDATE_INTERVAL_MS } from "../shared/demoConfig";
 import { getMapViewport } from "../shared/mapViewport";
-import { addTrackLayer, updateTrackSource } from "./maplibreTrackLayer";
-import { tracksToGeoJson } from "./tracksToGeoJson";
+import { addTrackLayer, type TrackWebGLLayer } from "./maplibreTrackLayer";
 
 interface MapLibreLayerDemoProps {
   trackCount: number;
@@ -35,19 +32,24 @@ export default function MapLibreLayerDemo({ trackCount }: MapLibreLayerDemoProps
   const trackVersion = useAppSelector(selectTrackVersion);
   const trackTotal = useAppSelector(selectTrackTotal);
   const containerRef = useRef<HTMLDivElement>(null);
-  const trackTotalRef = useRef(0);
+  const trackTotalRef = useRef(trackTotal);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const viewportRef = useRef(viewport);
   const tracksRef = useRef(tracks);
   const isInteractingRef = useRef(false);
-  const isTrackLayerReadyRef = useRef(false);
+  const trackLayerRef = useRef<TrackWebGLLayer | null>(null);
 
   useEffect(() => {
     viewportRef.current = viewport;
   }, [viewport]);
 
   useEffect(() => {
-    dispatch(setTracks(createFakeTracks(trackCount)));
+    if (trackTotalRef.current === trackCount) return;
+
+    dispatch(clearTracks());
+    return loadFakeTracks(trackCount, (nextTracks) => {
+      dispatch(setPackedTracks(nextTracks));
+    });
   }, [dispatch, trackCount]);
 
   useEffect(() => {
@@ -62,23 +64,8 @@ export default function MapLibreLayerDemo({ trackCount }: MapLibreLayerDemoProps
     const syncViewport = () => {
       dispatch(setMapViewport(getMapViewport(map)));
     };
-    const updateVisibleTracks = () => {
-      if (!isTrackLayerReadyRef.current || trackTotalRef.current === 0) return;
-
-      const bounds = map.getBounds();
-
-      updateTrackSource(
-        map,
-        tracksToGeoJson(tracksRef.current, {
-          bounds: {
-            west: bounds.getWest() - 1,
-            east: bounds.getEast() + 1,
-            south: bounds.getSouth() - 1,
-            north: bounds.getNorth() + 1,
-          },
-          maxFeatures: MAPLIBRE_MAX_RENDERED_TRACKS,
-        })
-      );
+    const updateAllTracks = () => {
+      trackLayerRef.current?.setTracks(tracksRef.current);
     };
     const beginInteraction = () => {
       isInteractingRef.current = true;
@@ -87,27 +74,19 @@ export default function MapLibreLayerDemo({ trackCount }: MapLibreLayerDemoProps
       isInteractingRef.current = false;
       syncViewport();
       dispatch(advanceFakeTracks());
-      updateVisibleTracks();
     };
-    const syncViewportAndTracks = () => {
-      syncViewport();
-      updateVisibleTracks();
-    };
-
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl(), "top-right");
 
-    map.on("load", async () => {
-      await addTrackLayer(map);
-      isTrackLayerReadyRef.current = true;
+    map.once("style.load", async () => {
+      trackLayerRef.current = await addTrackLayer(map, tracksRef.current);
 
-      updateVisibleTracks();
+      updateAllTracks();
 
       const timer = window.setInterval(() => {
         if (isInteractingRef.current) return;
 
         dispatch(advanceFakeTracks());
-        updateVisibleTracks();
       }, TRACK_UPDATE_INTERVAL_MS);
 
       map.once("remove", () => {
@@ -117,36 +96,22 @@ export default function MapLibreLayerDemo({ trackCount }: MapLibreLayerDemoProps
 
     map.on("movestart", beginInteraction);
     map.on("moveend", endInteraction);
-    map.on("pitchend", syncViewportAndTracks);
-    map.on("rotateend", syncViewportAndTracks);
+    map.on("pitchend", syncViewport);
+    map.on("rotateend", syncViewport);
 
     return () => {
       syncViewport();
       map.remove();
       mapRef.current = null;
-      isTrackLayerReadyRef.current = false;
+      trackLayerRef.current = null;
     };
   }, [dispatch]);
 
   useEffect(() => {
     const map = mapRef.current;
 
-    if (!map || !isTrackLayerReadyRef.current || trackTotal === 0) return;
-
-    const bounds = map.getBounds();
-
-    updateTrackSource(
-      map,
-      tracksToGeoJson(tracks, {
-        bounds: {
-          west: bounds.getWest() - 1,
-          east: bounds.getEast() + 1,
-          south: bounds.getSouth() - 1,
-          north: bounds.getNorth() + 1,
-        },
-        maxFeatures: MAPLIBRE_MAX_RENDERED_TRACKS,
-      })
-    );
+    if (!map || !trackLayerRef.current) return;
+    trackLayerRef.current.setTracks(tracks);
   }, [tracks, trackTotal, trackVersion]);
 
   return <div className="map" ref={containerRef} />;

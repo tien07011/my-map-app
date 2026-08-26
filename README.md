@@ -2,7 +2,7 @@
 
 Demo này so sánh 2 cách vẽ số lượng lớn track lên MapLibre:
 
-- `/maplibre-layer`: dùng `symbol` layer gốc của MapLibre với GeoJSON source.
+- `/maplibre-layer`: dùng MapLibre custom WebGL layer với binary GPU buffers.
 - `/canvas-overlay`: dùng một canvas HTML nằm phủ trên map và tự vẽ icon track.
 
 Cả 2 demo đang dùng chung Redux store `tracks`, nên dataset được tạo một lần và tái sử dụng khi chuyển qua lại giữa 2 màn hình. Cách này giúp so sánh rendering trên cùng một tập dữ liệu.
@@ -33,13 +33,14 @@ npm run lint
 
 ## Tối ưu RAM chung cho cả 2 phương án
 
-Track store không còn lưu mỗi track như một object đầy đủ trong Redux entity adapter. Store hiện tại dùng packed/columnar storage:
+Track store không còn lưu mỗi track như một object đầy đủ trong Redux entity adapter. Store hiện tại dùng packed/columnar storage và dữ liệu giả được sinh trong Web Worker để không khóa UI:
 
-- `ids`, `names` lưu riêng thành mảng.
+- `ids` dùng `Uint32Array`; `name` được suy ra từ id/type khi thực sự cần thay vì giữ 1 triệu string.
 - `types` dùng `Uint8Array`, với aircraft/vessel được mã hóa bằng số.
-- `lat`, `lng`, `heading`, `speed`, `altitude` dùng `Float32Array`.
-- `updatedAt` dùng `Float64Array`.
-- `idToIndex` giữ map `id -> index` để update nhanh.
+- `lat`, `lng` dùng `Float32Array`.
+- `heading`, `speed`, `altitude` dùng `Uint16Array`; heading giữ độ chính xác 0,01 độ.
+- `updatedAt` dùng `Uint32Array` theo Unix seconds, giảm một nửa RAM so với `Float64Array` milliseconds.
+- Spatial grid CSR (`offsets` + `indices`) cho phép renderer chỉ đọc các cell giao với viewport.
 - `version` là tín hiệu để React/render biết dữ liệu đã thay đổi.
 
 Lợi ích:
@@ -47,6 +48,7 @@ Lợi ích:
 - Giảm object overhead của hàng nghìn track.
 - Giảm việc lặp lại key string như `lat`, `lng`, `heading`, `speed` trên từng object.
 - Renderer đọc trực tiếp theo index, hạn chế tạo object trung gian mới mỗi lần tick.
+- Khởi tạo 1.000.000 track không còn tạo mảng 1.000.000 object tạm trên main thread.
 - `selectTrackEntities` và `selectTracks` vẫn còn để tương thích, nhưng không nên dùng trong render path nóng vì chúng sẽ unpack lại object.
 
 ## Tối ưu SVG icon dùng chung
@@ -55,7 +57,7 @@ Hai demo dùng chung module `src/demos/shared/trackIcons.ts` để xử lý icon
 
 - SVG chỉ được load một lần thông qua cached promise.
 - SVG được rasterize về bitmap canvas kích thước runtime `24x24`.
-- MapLibre layer lấy `ImageData` từ bitmap đã rasterize để `map.addImage(...)`.
+- MapLibre custom layer ghép 2 bitmap thành một texture atlas WebGL `48x24`.
 - Canvas overlay dùng cùng bitmap đó để tạo rotated icon cache.
 
 Cách này tránh việc mỗi renderer tự load SVG riêng, đồng thời tránh đưa SVG gốc 800px vào runtime khi chỉ cần icon nhỏ trên map.
@@ -65,36 +67,34 @@ Cách này tránh việc mỗi renderer tự load SVG riêng, đồng thời tr�
 File liên quan:
 
 - `src/demos/maplibre-layer/MapLibreLayerDemo.tsx`
-- `src/demos/maplibre-layer/tracksToGeoJson.ts`
 - `src/demos/maplibre-layer/maplibreTrackLayer.ts`
 - `src/demos/shared/trackIcons.ts`
 
 Cách hoạt động:
 
 - Store giữ dữ liệu track dạng packed.
-- Mỗi tick, `tracksToGeoJson(tracks)` tạo `FeatureCollection`.
-- MapLibre nhận GeoJSON qua `source.setData(...)`.
-- MapLibre tự xử lý symbol placement, rotation, icon atlas và render bằng WebGL.
+- Custom layer upload trực tiếp `lng`, `lat`, `heading`, `type` vào 4 GPU buffers.
+- Vertex shader chiếu tọa độ WGS84 sang Web Mercator; fragment shader xoay và đọc icon từ texture atlas.
+- Toàn bộ track được vẽ bằng một lệnh `gl.drawArrays(gl.POINTS, ...)`, không sampling và không giới hạn số track.
 
 Tối ưu RAM đã áp dụng:
 
-- Không dùng `selectTrackEntities`, tránh tạo object map `{ id: track }` mỗi lần update.
-- `tracksToGeoJson` đọc trực tiếp từ typed arrays trong packed store.
-- `type` chỉ được convert từ numeric code sang `"aircraft"`/`"vessel"` ở bước tạo GeoJSON, vì MapLibre style expression cần string property.
-- Icon được add vào MapLibre từ bitmap cache chung, không load SVG riêng trong layer.
+- Không tạo một triệu object GeoJSON `Feature`.
+- Không stringify, clone hoặc parse GeoJSON qua worker nội bộ của MapLibre.
+- Khi số lượng không đổi, update dùng `bufferSubData` để tái sử dụng vùng nhớ GPU đã cấp phát.
+- Với 1.000.000 track, buffer GPU chính chiếm khoảng 11 MB: 4 MB longitude, 4 MB latitude, 2 MB heading và 1 MB type.
 
 Điểm cần chú ý:
 
-- GeoJSON bắt buộc tạo object `Feature` cho mỗi track, nên với 10.000+ track vẫn có allocation mới mỗi tick.
-- `source.setData(...)` có thể làm MapLibre parse/clone lại GeoJSON nội bộ, nên RAM và CPU tăng theo số feature.
-- Phương án này phù hợp khi cần tận dụng MapLibre layer system: style expression, filter, visibility, ordering, interaction với layer.
+- Cần trình duyệt hỗ trợ WebGL 2.
+- Custom layer không có sẵn `queryRenderedFeatures`/event theo feature như symbol layer; hit-test phải tự triển khai bằng spatial grid.
+- Khi nhiều track trùng pixel ở zoom thấp, GPU vẫn vẽ đầy đủ theo yêu cầu nên fill-rate/overdraw có thể là giới hạn tiếp theo.
 
 Hướng tối ưu tiếp theo nếu dataset rất lớn:
 
-- Chỉ gọi `setData` khi có thay đổi thực sự, hoặc giảm tần suất update.
-- Chỉ đưa track trong viewport vào GeoJSON source nếu không cần MapLibre quản lý toàn bộ dataset.
-- Chia source theo loại track hoặc theo viewport tile/grid nếu cần kiểm soát phạm vi update nhỏ hơn.
-- Nếu cần animation liên tục với số lượng rất lớn, cân nhắc custom WebGL layer để tránh tạo GeoJSON object mới mỗi tick.
+- Chỉ upload các cột thực sự thay đổi nếu dữ liệu production cung cấp dirty flags.
+- Batch delta updates thành các đoạn liên tục để dùng `bufferSubData` theo range.
+- Nếu được phép thay đổi yêu cầu lossless, mới cân nhắc LOD/aggregation để giảm overdraw ở zoom thấp.
 
 ## Phương án 2: Canvas overlay
 
@@ -108,8 +108,9 @@ Cách hoạt động:
 
 - Canvas nằm phủ lên trên MapLibre map.
 - Mỗi tick, app clear canvas và vẽ icon track bằng Canvas 2D.
-- Trước khi vẽ, renderer lọc track theo map bounds và screen bounds.
-- Icon được cache sẵn theo 360 hướng xoay để tránh rotate canvas cho từng track mỗi frame.
+- Trước khi vẽ, renderer truy vấn spatial grid theo map bounds rồi lọc tiếp theo screen bounds.
+- Icon được cache sẵn theo 72 hướng xoay để tránh rotate canvas cho từng track mỗi frame.
+- Mọi track nằm trong viewport đều được vẽ; renderer không lấy mẫu, không giới hạn candidate và không bỏ icon bị chồng lấn.
 
 Tối ưu RAM đã áp dụng:
 
@@ -117,32 +118,32 @@ Tối ưu RAM đã áp dụng:
 - Bounds filter chạy trước `map.project(...)`, tránh tính tọa độ màn hình cho track nằm ngoài viewport.
 - `loadCanvasTrackImages` dùng bitmap cache chung rồi tạo rotated icon cache một lần, sau đó tái sử dụng.
 - Khi user đang kéo map, draw được throttle khoảng 32ms để giảm áp lực render.
+- Demo luôn cập nhật toàn bộ dataset mỗi tick, kể cả khi có 1.000.000 track.
 
 Điểm cần chú ý:
 
-- Canvas overlay không cần tạo GeoJSON object mỗi tick, nên ít allocation hơn MapLibre layer trong animation liên tục.
-- Icon cache 360 hướng cho 2 loại track tốn một phần RAM cố định, nhưng đổi lại giảm CPU và allocation lúc vẽ.
+- Canvas overlay không tạo GeoJSON object mỗi tick nhưng vẫn tốn CPU cho từng icon nhìn thấy.
+- Icon cache 72 hướng cho 2 loại track tốn một phần RAM cố định, nhưng đổi lại giảm CPU và allocation lúc vẽ.
 - Canvas chỉ là bitmap, không có sẵn feature hit-test/layer interaction như MapLibre.
 
 Hướng tối ưu tiếp theo nếu dataset rất lớn:
 
-- Giảm `ROTATION_BUCKETS` từ 360 xuống 120 hoặc 72 nếu chấp nhận hướng xoay ít mịn hơn.
-- Dùng spatial index/grid để chỉ lặp qua track trong viewport thay vì scan toàn bộ mảng.
+- Giảm thêm `ROTATION_BUCKETS` nếu chấp nhận hướng xoay ít mịn hơn.
+- Điều chỉnh kích thước spatial grid theo mật độ và phạm vi dữ liệu thực tế.
 - Chỉ vẽ label/detail khi zoom cao, không vẽ tất cả thông tin ở zoom thấp.
-- Nếu số track vượt quá mức Canvas 2D chịu tốt, chuyển sang WebGL instanced rendering.
+- Với mật độ lớn, ưu tiên custom WebGL layer vì Canvas 2D vẫn phát một `drawImage` cho từng track nhìn thấy.
 
 ## Nên chọn phương án nào?
 
 Chọn MapLibre layer khi:
 
-- Cần style/filter/hide/show bằng MapLibre layer.
-- Cần event theo feature hoặc muốn tận dụng pipeline WebGL của MapLibre.
-- Tần suất update không quá cao, hoặc số track vừa phải.
+- Cần giữ và render đầy đủ hàng trăm nghìn đến một triệu track.
+- Cần RAM ổn định và một draw call thay vì hàng nghìn lệnh Canvas 2D.
+- Có thể tự triển khai hit-test/interaction thay vì dùng GeoJSON feature events.
 
 Chọn Canvas overlay khi:
 
 - Cần animation/update liên tục mỗi giây hoặc nhanh hơn.
-- Muốn giảm allocation do GeoJSON object.
 - Chỉ cần vẽ icon/shape lên map, không cần layer interaction phức tạp.
 
-Với bài toán tối ưu RAM, packed store là tối ưu nên giữ cho cả 2 cách. Khác biệt lớn nằm ở render path: MapLibre layer tốn allocation GeoJSON mỗi tick, còn Canvas overlay có RAM ổn định hơn nhưng phải tự xử lý vẽ và interaction.
+Với yêu cầu luôn giữ đầy đủ dataset, packed store + custom WebGL layer là đường render chính tối ưu hơn. Canvas overlay vẫn hữu ích để đối chiếu nhưng sẽ chậm hơn khi viewport chứa quá nhiều track.
